@@ -71,13 +71,63 @@ pub mod sys;
 // Not public API.
 #[doc(hidden)]
 pub mod __private {
+    use core::marker::PhantomData;
     pub use core::{
-        mem::{self, align_of, size_of, transmute},
-        primitive::{f64, u128, usize},
+        mem::{self, MaybeUninit, align_of, size_of, transmute},
+        primitive::{f64, u8, u128, usize},
         ptr::addr_of,
     };
 
     pub use crate::const_cmp::{Scalar, Value};
+
+    #[must_use]
+    pub const fn same_layout<L, R>() -> bool {
+        size_of::<L>() == size_of::<R>() && align_of::<L>() == align_of::<R>()
+    }
+
+    pub trait Corresponds<Tag, R: ?Sized> {}
+    impl<T, L: ?Sized + Corresponds<T, R>, R: ?Sized> Corresponds<T, *const R> for *const L {}
+    impl<T, L: ?Sized + Corresponds<T, R>, R: ?Sized> Corresponds<T, *mut R> for *mut L {}
+    impl<Tag, L: Corresponds<Tag, R>, R, const N: usize> Corresponds<Tag, [R; N]> for [L; N] {}
+
+    // Start with the two actual field types, inferred invariantly from their addresses.
+    // Each autoderef step tries the next record declared in this invocation.
+    pub struct FieldPair<L, R, Tags>(PhantomData<(*mut L, *mut R, Tags)>);
+
+    pub trait Matches {}
+    impl<T> Matches for FieldPair<T, T, ()> {}
+    impl<L: Corresponds<Tag, R>, R, Tag> Matches for FieldPair<L, R, (Tag,)> {}
+
+    impl<L, R, Tags> FieldPair<L, R, Tags> {
+        #[must_use]
+        pub fn new(_: &mut *const L, _: &mut *const R, _: &Tags) -> Self {
+            Self(PhantomData)
+        }
+        // Recheck the selected witness against the original invariant types. A method
+        // from the caller's scope cannot prove an unrelated pair by returning ! or T.
+        #[allow(clippy::unused_self)]
+        pub fn require<Kind>(&self, _: FieldPair<L, R, Kind>)
+        where
+            FieldPair<L, R, Kind>: Matches,
+        {
+        }
+    }
+    impl<L, R, Kind, Rest> FieldPair<L, R, (Kind, Rest)>
+    where
+        FieldPair<L, R, Kind>: Matches,
+    {
+        #[must_use]
+        #[allow(clippy::unused_self)]
+        pub fn __assert_sys_field_matches(&self) -> FieldPair<L, R, Kind> {
+            FieldPair(PhantomData)
+        }
+    }
+    impl<L, R, Tag, Rest> core::ops::Deref for FieldPair<L, R, ((Tag,), Rest)> {
+        type Target = FieldPair<L, R, Rest>;
+        fn deref(&self) -> &Self::Target {
+            &FieldPair(PhantomData)
+        }
+    }
 }
 
 /// Static assertions for FFI bindings.
@@ -127,63 +177,190 @@ macro_rules! static_assert_sys_type {
 macro_rules! static_assert_sys_struct {
     ($(
         $(#[$attr:meta])*
-        struct $name:ident {$(
-            $(#[$field_attr:meta])*
-            $field_name:ident: $field_ty:ty,
-        )*}
+        struct $name:ident { $($fields:tt)* }
     )*) => {
-        #[allow(unused_imports)]
+        #[allow(unused_attributes, unused_imports)]
         const _: fn() = || {
             $crate::__static_assert_sys_import!();
+            // Give each assertion its own tag, even when two names alias the same record.
+            // () checks exact equality. Each (RecordTag,) checks a declared correspondence.
+            let __assert_sys_tags = ((), ());
+            $(
+                $(#[$attr])*
+                let __assert_sys_tags = {
+                    struct RecordTag;
+                    impl $crate::__private::Corresponds<RecordTag, sys::$name> for $name {}
+                    ((RecordTag,), __assert_sys_tags)
+                };
+            )*
             $(
                 $(#[$attr])*
                 {
-                    $crate::__static_assert!(
-                        $crate::__private::size_of::<$name>()
-                            == $crate::__private::size_of::<sys::$name>()
+                    $crate::__static_assert!($crate::__private::same_layout::<$name, sys::$name>());
+                    $crate::__static_assert_sys_struct_fields!(
+                        (local __assert_sys_tags), $name, { $($fields)* }
                     );
-                    $crate::__static_assert!(
-                        $crate::__private::align_of::<$name>()
-                            == $crate::__private::align_of::<sys::$name>()
+                }
+            )*
+            {
+                $(
+                    $(#[$attr])*
+                    {
+                        $crate::__static_assert_sys_struct_fields!(
+                            reference, $name, { $($fields)* }
+                        );
+                    }
+                )*
+
+                // Item aliases are visible throughout this block. Place the temporary
+                // macros after the checks so they cannot shadow a caller's type macros.
+                $(
+                    #[allow(unused_macros)]
+                    macro_rules! $name {
+                        () => {
+                            #[allow(deprecated, non_camel_case_types)]
+                            type $name = sys::$name;
+                        };
+                    }
+                )*
+                $(
+                    $(#[$attr])*
+                    $name!();
+                    // A repeated assertion of the same type needs only one alias.
+                    $(#[$attr])*
+                    #[allow(unused_macros)]
+                    macro_rules! $name { () => {}; }
+                )*
+            }
+        };
+    };
+}
+
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __static_assert_sys_struct_fields {
+    ($side:tt, $name:ident, { $(
+        $(#[$attr:meta])* $field:ident: $ty:ty $({ $($members:tt)+ })?,
+    )* }) => {
+        let _ = |value: &$name| {
+            // Reject missing or extra fields in either binding.
+            let $name { $($(#[$attr])* $field: _,)* } = value;
+            let base = value as *const $name;
+            $(
+                $(#[$attr])*
+                {
+                    $crate::__static_assert_sys_struct_offset_cmp!($side, $name, $field);
+                    $crate::__static_assert_sys_struct_field!(
+                        $side, $name, base, (*base).$field, $ty $(, { $($members)+ })?
                     );
-                    let _ = |local: &$name, reference: &sys::$name| {
-                        // Check missing or extra field.
-                        let $name { $($(#[$field_attr])* $field_name: _,)* } = local;
-                        let sys::$name { $($(#[$field_attr])* $field_name: _,)* } = reference;
-                        $(
-                            $(#[$field_attr])*
-                            {
-                                // The outer &mut makes the pointee type invariant, preventing implicit field coercions.
-                                let mut local_ptr = $crate::__private::addr_of!(local.$field_name);
-                                let mut reference_ptr =
-                                    $crate::__private::addr_of!(reference.$field_name);
-                                let _: [&mut *const $field_ty; 2] =
-                                    [&mut local_ptr, &mut reference_ptr];
-                                $crate::__static_assert_sys_struct_offset_cmp!($name, $field_name);
-                            }
-                        )*
-                    };
                 }
             )*
         };
     };
 }
+
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __static_assert_sys_struct_field {
+    ((local $tags:ident), $name:ident, $base:ident, $place:expr, $ty:ty) => {{
+        let mut local = $crate::__static_assert_sys_struct_field!(@typed $place, $ty);
+        let _ = |$base: *const sys::$name| {
+            // SAFETY: Taking the field address does not read through the pointer.
+            let mut reference = unsafe { $crate::__private::addr_of!($place) };
+            let pair = $crate::__private::FieldPair::new(&mut local, &mut reference, &$tags);
+            $crate::__private::FieldPair::require(&pair, pair.__assert_sys_field_matches());
+        };
+    }};
+    (reference, $name:ident, $base:ident, $place:expr, $ty:ty) => {{
+        let _ = $crate::__static_assert_sys_struct_field!(@typed $place, $ty);
+    }};
+    (@typed $place:expr, $ty:ty) => {{
+        // SAFETY: Projecting a field address neither reads a union nor borrows a packed field.
+        let mut ptr = unsafe { $crate::__private::addr_of!($place) };
+        // The outer &mut makes the pointee type invariant, preventing implicit coercions.
+        let _: &mut *const $ty = &mut ptr;
+        ptr
+    }};
+    ($side:tt, $name:ident, $base:ident, $place:expr, $ty:ty, { $(
+        $(#[$attr:meta])* $member:ident: $member_ty:ty $({ $($nested:tt)+ })?,
+    )+ }) => {{
+        $crate::__static_assert_sys_struct_field!(@layout $side, $name, $base, $place, $ty);
+        $(
+            $(#[$attr])*
+            {
+                $crate::__static_assert_sys_struct_offset_cmp!($side, $name, $base, $place.$member);
+                $crate::__static_assert_sys_struct_field!(
+                    $side, $name, $base, $place.$member, $member_ty $(, { $($nested)+ })?
+                );
+            }
+        )+
+    }};
+    (@layout reference, $($unused:tt)*) => {};
+    (@layout (local $tags:ident), $name:ident, $base:ident, $place:expr, $ty:ty) => {{
+        let _ = $crate::__static_assert_sys_struct_field!(@typed $place, $ty);
+        $crate::__static_assert!({
+            // Only the field types inferred from these projections are used.
+            macro_rules! field {
+                ($parent:ty) => {
+                    // SAFETY: The projection only takes the address. It is never called.
+                    $crate::__AssertSysField(|$base: *const $parent| unsafe {
+                        $crate::__private::addr_of!($place)
+                    })
+                };
+            }
+            $crate::__AssertSysField::has_layout_of(&field!($name), &field!(sys::$name))
+        });
+    }};
+}
+
+// A bindgen field's type can be public inside a private module. Infer it from a
+// projection without constructing the field.
+#[doc(hidden)]
+pub struct __AssertSysField<P, F>(pub fn(*const P) -> *const F);
+impl<P, F> __AssertSysField<P, F> {
+    #[must_use]
+    #[allow(clippy::unused_self)] // The two projections determine the field types.
+    pub const fn has_layout_of<P2, F2>(&self, _: &__AssertSysField<P2, F2>) -> bool {
+        __private::same_layout::<F, F2>()
+    }
+}
+
+// Nested field paths in offset_of! were still unstable in Rust 1.77.
 #[cfg(not(assert_sys_no_mem_offset_of))]
 #[macro_export]
 #[doc(hidden)] // Not public API.
 macro_rules! __static_assert_sys_struct_offset_cmp {
-    ($name:ident, $field_name:ident) => {
+    (reference, $($unused:tt)*) => {};
+    ((local $tags:ident), $name:ident, $field:ident) => {
         $crate::__static_assert!(
-            $crate::__private::mem::offset_of!($name, $field_name)
-                == $crate::__private::mem::offset_of!(sys::$name, $field_name),
+            $crate::__private::mem::offset_of!($name, $field)
+                == $crate::__private::mem::offset_of!(sys::$name, $field),
         );
+    };
+    ((local $tags:ident), $name:ident, $base:ident, $place:expr) => {
+        $crate::__static_assert!({
+            macro_rules! offset {
+                ($parent:ty) => {{
+                    let storage = $crate::__private::MaybeUninit::<$parent>::uninit();
+                    let $base = storage.as_ptr();
+                    // SAFETY: Both pointers belong to storage. Projecting the field address
+                    // neither reads the uninitialized bytes nor forms an unaligned reference.
+                    unsafe {
+                        $crate::__private::addr_of!($place)
+                            .cast::<$crate::__private::u8>()
+                            .offset_from($base.cast::<$crate::__private::u8>())
+                    }
+                }};
+            }
+            offset!($name) == offset!(sys::$name)
+        });
     };
 }
 #[cfg(assert_sys_no_mem_offset_of)]
 #[macro_export]
 #[doc(hidden)] // Not public API.
 macro_rules! __static_assert_sys_struct_offset_cmp {
-    ($name:ident, $field_name:ident) => {};
+    ($($unused:tt)*) => {};
 }
 
 /// Static assertions for FFI bindings.
@@ -307,6 +484,31 @@ mod const_cmp {
 #[macro_export]
 macro_rules! static_assert_sys_fn {
     (
+        $(struct $record:ident { $($fields:tt)* })+
+        $(#[$extern_attr:meta])*
+        extern $abi:literal {$(
+            $(#[$fn_attr:meta])*
+            fn $name:ident($($args:tt)*) $(-> $ret:ty)?;
+        )*}
+    ) => {
+        $(#[$extern_attr])*
+        #[allow(unused_attributes, unused_imports, unused_macros)]
+        const _: () = {
+            $crate::static_assert_sys_struct! { $(struct $record { $($fields)* })+ }
+            $crate::__static_assert_sys_import!();
+            macro_rules! __reference_pointee {
+                $(($record) => { sys::$record };)+
+                ($other:ident) => { $other };
+            }
+            $(
+                $(#[$fn_attr])*
+                const _: $crate::__static_assert_sys_fn_type!(
+                    $abi [$(-> $ret)?] [] $($args)* ,
+                ) = ($name, sys::$name);
+            )*
+        };
+    };
+    (
         $(#[$extern_attr:meta])*
         extern $abi:literal {$(
             $(#[$fn_attr:meta])*
@@ -325,6 +527,29 @@ macro_rules! static_assert_sys_fn {
         };
     };
 }
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __static_assert_sys_fn_type {
+    ($abi:literal $ret:tt [$($out:tt)*] $arg:tt : * $qual:ident $pointee:ident, $($rest:tt)*) => {
+        $crate::__static_assert_sys_fn_type!(
+            $abi $ret [$($out)* (*$qual $pointee, *$qual __reference_pointee!($pointee))]
+            $($rest)*
+        )
+    };
+    ($abi:literal $ret:tt [$($out:tt)*] $arg:tt : $ty:ty, $($rest:tt)*) => {
+        $crate::__static_assert_sys_fn_type!($abi $ret [$($out)* ($ty, $ty)] $($rest)*)
+    };
+    ($abi:literal $ret:tt [$($out:tt)*] ..., ) => {
+        $crate::__static_assert_sys_fn_type!($abi $ret [$($out)* ; ...])
+    };
+    ($abi:literal [$($ret:tt)*] [$(($local:ty, $reference:ty))* $(; $varargs:tt)?] $(,)?) => {
+        (
+            unsafe extern $abi fn($($local,)* $($varargs)?) $($ret)*,
+            unsafe extern $abi fn($($reference,)* $($varargs)?) $($ret)*,
+        )
+    };
+}
+
 #[macro_export]
 #[doc(hidden)] // Not public API.
 macro_rules! __static_assert_sys_fn_cmp {
