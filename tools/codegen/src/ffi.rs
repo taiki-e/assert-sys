@@ -10,20 +10,23 @@
 //
 // See also https://github.com/rust-lang/libc/issues/570.
 
-use std::{convert::TryInto as _, env, process::Command};
+use std::{convert::TryInto as _, env};
 
 use camino::{Utf8Path, Utf8PathBuf};
+use cargo_config2::{
+    Config,
+    cfg::{
+        TargetArch::{self, *},
+        TargetEndian::{self, *},
+        TargetEnv::{self, *},
+        TargetOs::{self, *},
+        TargetPointerWidth, TargetVendor,
+    },
+};
 use duct::cmd;
 use fs::os::unix::fs::symlink;
 use fs_err as fs;
 use regex::Regex;
-use target_spec_json::{
-    Arch::{self, *},
-    Env::{self, *},
-    Os::{self, *},
-    TargetEndian::*,
-    TargetSpec,
-};
 use test_helper::{
     bin_name,
     codegen::{
@@ -822,9 +825,9 @@ struct Header {
     functions: &'static [&'static str],
 
     // If not empty, code is generated only for the specified targets.
-    arch: &'static [Arch],
-    os: &'static [Os],
-    env: &'static [Env],
+    arch: &'static [TargetArch],
+    os: &'static [TargetOs],
+    env: &'static [TargetEnv],
 }
 
 pub(crate) fn generate() {
@@ -835,6 +838,7 @@ pub(crate) fn generate() {
         // TODO
         return;
     }
+    let config = Config::load().unwrap();
     let workspace_root = workspace_root();
     let download_dir = &workspace_root.join("tools/codegen/tmp/cache");
     fs::create_dir_all(download_dir).unwrap();
@@ -849,10 +853,9 @@ pub(crate) fn generate() {
     for &Target { triples, headers } in TARGETS {
         for &triple in triples {
             eprintln!("\ninfo: generating bindings for {triple}");
-            let target = &target_spec_json(triple);
-            let mut module_name = triple
-                .replace(&*format!("-{}-", target.vendor.as_deref().unwrap_or("unknown")), "-")
-                .replace(['-', '.'], "_");
+            let target = &TargetSpec::new(&config, triple);
+            let mut module_name =
+                triple.replace(&*format!("-{}-", target.vendor), "-").replace(['-', '.'], "_");
             if target.arch.as_str().starts_with("riscv") {
                 module_name = module_name
                     .replace(&*format!("{}gc", target.arch.as_str()), target.arch.as_str());
@@ -865,13 +868,13 @@ pub(crate) fn generate() {
                 cfg.extend(quote! { target_arch = #arch });
                 let os = target.os.as_str();
                 cfg.extend(quote! { , target_os = #os });
-                if target.env != Env::none {
-                    let env = target.env.as_str();
+                let env = target.env.as_str();
+                if !env.is_empty() {
                     cfg.extend(quote! { , target_env = #env });
                 }
                 let endian = target.target_endian.as_str();
                 cfg.extend(quote! { , target_endian = #endian });
-                let width = target.target_pointer_width.to_string();
+                let width = target.target_pointer_width.as_str();
                 cfg.extend(quote! { , target_pointer_width = #width });
                 target_modules.push(quote! {
                     #[cfg(all(#cfg))]
@@ -1009,7 +1012,7 @@ pub(crate) fn generate() {
                         }
                         include = vec![src_dir.join("include")];
                     }
-                    _ if target.vendor.as_deref() == Some("apple") => {
+                    _ if target.vendor == TargetVendor::apple => {
                         header_path = src_dir.join("bsd").join(header.path);
                         if !header_path.is_file() {
                             header_path = src_dir.join("osfmk").join(header.path);
@@ -1746,7 +1749,7 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
             )
             .unwrap();
         }
-        _ if target.vendor.as_deref() == Some("apple") => {
+        _ if target.vendor == TargetVendor::apple => {
             clone(download_dir, "apple-oss-distributions/Libc", None, &["/include/"]);
             clone(download_dir, "apple-oss-distributions/libpthread", None, &["/include/"]);
             // TODO: detect latest branch
@@ -2168,9 +2171,35 @@ fn illumos_arch(target: &TargetSpec) -> &'static str {
     }
 }
 
-#[track_caller]
-fn target_spec_json(target: &str) -> TargetSpec {
-    let spec_path = workspace_root().join("target-specs").join(target).with_extension("json");
-    let target = if spec_path.exists() { spec_path.as_str() } else { target };
-    target_spec_json::target_spec_json(Command::new("rustc"), target).unwrap()
+#[derive(Debug)]
+struct TargetSpec {
+    arch: TargetArch,
+    os: TargetOs,
+    env: TargetEnv,
+    vendor: TargetVendor,
+    target_endian: TargetEndian,
+    target_pointer_width: TargetPointerWidth,
+    llvm_target: String,
+}
+
+impl TargetSpec {
+    fn new(config: &Config, triple: &str) -> Self {
+        let path = workspace_root().join("target-specs").join(triple).with_extension("json");
+        let target = if path.exists() { path.as_str() } else { triple };
+
+        // The LLVM triple used by Clang and the C toolchains is not a Rust cfg.
+        let mut rustc = config.rustc().clone();
+        rustc.args(["-Z", "unstable-options", "--print=target-spec-json", "--target", target]);
+        let spec = duct::cmd(rustc.path, rustc.args).read().unwrap();
+        let spec: serde_json::Value = serde_json::from_str(&spec).unwrap();
+        Self {
+            arch: config.cfg::<TargetArch, _>(target).unwrap(),
+            os: config.cfg::<TargetOs, _>(target).unwrap(),
+            env: config.cfg::<TargetEnv, _>(target).unwrap().unwrap_or_else(|| "".into()),
+            vendor: config.cfg::<TargetVendor, _>(target).unwrap().unwrap_or(TargetVendor::unknown),
+            target_endian: config.cfg::<TargetEndian, _>(target).unwrap(),
+            target_pointer_width: config.cfg::<TargetPointerWidth, _>(target).unwrap(),
+            llvm_target: spec["llvm-target"].as_str().unwrap().to_owned(),
+        }
+    }
 }
