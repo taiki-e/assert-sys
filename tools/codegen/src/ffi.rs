@@ -492,7 +492,7 @@ static TARGETS: &[Target] = &[
             // "mips64el-unknown-netbsd", // TODO: not in rustc https://github.com/NetBSD/pkgsrc/blob/c57db65bc56140bd6176f5b95e0af10461a483c8/lang/rust/patches/patch-compiler_rustc__target_src_spec_targets_mips64el__unknown__netbsd.rs is n32 ABI...
             "powerpc-unknown-netbsd",
             "powerpc64-unknown-netbsd",
-            // "riscv64gc-unknown-netbsd", // TODO: error: __WCHAR_MIN__ or __WCHAR_MAX__ not defined
+            "riscv64gc-unknown-netbsd",
             "sparc-unknown-netbsd",
             "sparc64-unknown-netbsd",
             "x86_64-unknown-netbsd",
@@ -1057,6 +1057,12 @@ pub(crate) fn generate() {
                                 little => define!(_BYTE_ORDER, "_LITTLE_ENDIAN"),
                                 big => define!(_BYTE_ORDER, "_BIG_ENDIAN"),
                             },
+                            riscv64 => {
+                                // NetBSD's RISC-V headers expect these GCC predefined macros.
+                                define!(__WCHAR_MIN__, "(-__WCHAR_MAX__ - 1)");
+                                define!(__WINT_MIN__, "0U"); // Clang uses unsigned int for wint_t.
+                                define!(__SIG_ATOMIC_TYPE__, "int");
+                            }
                             _ => {}
                         }
                     }

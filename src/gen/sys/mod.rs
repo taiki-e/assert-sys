@@ -1660,6 +1660,24 @@ mod powerpc64_netbsd;
 pub use self::powerpc64_netbsd::*;
 #[cfg(
     all(
+        target_arch = "riscv64",
+        target_os = "netbsd",
+        target_endian = "little",
+        target_pointer_width = "64"
+    )
+)]
+mod riscv64_netbsd;
+#[cfg(
+    all(
+        target_arch = "riscv64",
+        target_os = "netbsd",
+        target_endian = "little",
+        target_pointer_width = "64"
+    )
+)]
+pub use self::riscv64_netbsd::*;
+#[cfg(
+    all(
         target_arch = "sparc",
         target_os = "netbsd",
         target_endian = "big",
