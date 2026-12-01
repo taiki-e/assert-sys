@@ -12,6 +12,10 @@ Note: In this file, do not use the hard wrap in the middle of a sentence for com
 
 ## [Unreleased]
 
+- Support struct/function with field/argument pointing struct.
+
+- Update bindings.
+
 ## [0.1.1] - 2026-11-28
 
 - Suppress `clippy::float_arithmetic` lint in generated code.
