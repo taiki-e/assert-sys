@@ -11,7 +11,7 @@ duct = { version = "1", default-features = false }
 fs-err = "3"
 regex = { version = "1", default-features = false, features = ["std"] }
 target-spec-json = "0.2"
-taiki-e-test-helper = { version = "0.1", features = ["codegen"] }
+taiki-e-test-helper = { version = "0.2", features = ["codegen"] }
 windows-bindgen = "0.101"
 windows-default = "0.101"
 windows-metadata = "0.101"
