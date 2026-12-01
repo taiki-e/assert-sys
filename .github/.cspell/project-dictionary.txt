@@ -18,6 +18,7 @@ getisax
 getpid
 gnumach
 gsync
+HINSTANCE
 HWCAP
 hwprobe
 libpthread

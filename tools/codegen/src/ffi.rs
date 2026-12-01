@@ -28,7 +28,8 @@ use test_helper::{
     bin_name,
     codegen::{
         file,
-        quote::{format_ident, quote},
+        proc_macro2::TokenStream,
+        quote::{ToTokens as _, format_ident, quote},
         syn,
     },
     function_name,
@@ -1206,38 +1207,13 @@ pub(crate) fn generate() {
         }
     }
     {
-        let out = &out_dir.join("windows.rs");
-        // Windows
-        windows_bindgen::bindgen([
-            "--sys",
-            "--sys-fn-extern",
-            "--flat",
-            "--no-allow",
-            "--no-comment",
-            "--no-deps",
-            "--out",
-            out.as_str(),
-            "--filter",
-            "Windows.Win32.Foundation.FALSE",
-            "Windows.Win32.System.LibraryLoader.GetModuleHandleA",
-            "Windows.Win32.System.LibraryLoader.GetProcAddress",
-            "Windows.Win32.System.Threading.INFINITE",
-            "Windows.Win32.System.Threading.IsProcessorFeaturePresent",
-            "Windows.Win32.System.Threading.PF_ARM_*",
-            "Windows.Win32.System.Threading.WaitOnAddress",
-            "Windows.Win32.System.Threading.WakeByAddressAll",
-            "Windows.Win32.System.Threading.WakeByAddressSingle",
-        ])
-        .unwrap();
-        let bindings = fs_err::read_to_string(out).unwrap();
-        // `unsafe extern` syntax requires Rust 1.82.
-        let bindings = bindings.replace("unsafe extern \"system\" {", "extern \"system\" {");
+        let bindings = windows_bindings(&download_dir.join("windows.rs"));
         file::write(
             function_name!(),
             bin_name!(),
             workspace_root.as_std_path(),
-            out,
-            bindings.parse().unwrap(),
+            out_dir.join("windows.rs"),
+            bindings,
         );
         target_modules.push(quote! {
             #[cfg(windows)]
@@ -1269,6 +1245,74 @@ pub(crate) fn generate() {
             #(#target_modules)*
         },
     );
+}
+
+fn windows_bindings(out: &Utf8Path) -> TokenStream {
+    use windows_metadata::reader::{File, Index, Item};
+
+    const FUNCTIONS: &[&str] = &[
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "IsProcessorFeaturePresent",
+        "WaitOnAddress",
+        "WakeByAddressAll",
+        "WakeByAddressSingle",
+    ];
+
+    // Expand PF_ARM_* against the same WinMD that we pass to windows-bindgen.
+    let win32 = Index::new(vec![File::new(windows_default::WIN32.to_vec()).unwrap()]);
+    let feature_ids = win32.namespace_items("Windows.Win32").filter_map(|(name, item)| {
+        (matches!(item, Item::Const(_)) && name.starts_with("PF_ARM_")).then_some(name)
+    });
+    windows_bindgen::builder()
+        .sys()
+        .extern_fns()
+        .input_bytes(windows_default::WIN32)
+        .output(out)
+        .filters(FUNCTIONS)
+        .filters(["FALSE", "HINSTANCE", "INFINITE"])
+        .filters(feature_ids)
+        .write();
+
+    let mut bindings = syn::parse_file(&fs::read_to_string(out).unwrap()).unwrap();
+    bindings.items.retain_mut(|item| {
+        match item {
+            syn::Item::ForeignMod(m) => {
+                // `unsafe extern` blocks require Rust 1.82.
+                m.unsafety = None;
+            }
+            // extern_fns also emits a function-pointer alias for each selected function.
+            syn::Item::Type(t) if FUNCTIONS.contains(&t.ident.to_string().as_str()) => {
+                return false;
+            }
+            // https://github.com/microsoft/windows-rs/blob/101/crates/libs/sys/src/Windows/Win32/Foundation/mod.rs#L5206
+            syn::Item::Type(t) if t.ident == "HINSTANCE" || t.ident == "HMODULE" => {
+                if let syn::Type::Ptr(p) = &mut *t.ty {
+                    if matches!(&*p.elem, syn::Type::Path(ty) if ty.path.is_ident("HINSTANCE__")) {
+                        *p.elem = syn::parse_quote!(core::ffi::c_void);
+                    }
+                }
+            }
+            syn::Item::Struct(t) if t.ident == "HINSTANCE__" => {
+                return false;
+            }
+            // FARPROC returns int on Win32 and INT_PTR on Win64.
+            // https://github.com/microsoft/windows-rs/blob/101/crates/libs/sys/src/Windows/Win32/Foundation/mod.rs#L4756
+            syn::Item::Type(t) if t.ident == "FARPROC" => {
+                let ty = t.ty.to_token_stream().to_string();
+                if ty == quote!(Option<unsafe extern "system" fn() -> i32>).to_string() {
+                    return false;
+                }
+                assert_eq!(ty, quote!(Option<unsafe extern "system" fn() -> INT_PTR>).to_string());
+                t.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+            }
+            _ => {}
+        }
+        true
+    });
+    quote! {
+        #bindings
+    }
 }
 
 fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf {
