@@ -1,5 +1,6 @@
 allnoconfig
 armreg
+autoderef
 Auxinfo
 auxv
 auxvec
@@ -21,6 +22,7 @@ gsync
 HINSTANCE
 HWCAP
 hwprobe
+invariantly
 libpthread
 mabi
 macppc
@@ -54,3 +56,4 @@ ulonglong
 umtx
 unistd
 upstreamed
+varargs
