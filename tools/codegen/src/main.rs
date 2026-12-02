@@ -12,9 +12,10 @@
 #[cfg(unix)]
 mod ffi;
 
-#[cfg(unix)]
-fn workspace_root() -> &'static camino::Utf8Path {
-    env!("CARGO_MANIFEST_DIR").strip_suffix("tools/codegen").unwrap().into()
+use std::path::Path;
+
+fn workspace_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR").strip_suffix("tools/codegen").unwrap())
 }
 
 fn main() {

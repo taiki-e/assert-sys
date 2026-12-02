@@ -10,9 +10,12 @@
 //
 // See also https://github.com/rust-lang/libc/issues/570.
 
-use std::{convert::TryInto as _, env};
+use std::{
+    env,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
-use camino::{Utf8Path, Utf8PathBuf};
 use cargo_config2::{
     Config,
     cfg::{
@@ -887,7 +890,7 @@ pub(crate) fn generate() {
 
             let mut modules = vec![];
             let mut first = true;
-            let mut src_dir = Utf8PathBuf::new();
+            let mut src_dir = PathBuf::new();
             let mut files = vec![];
             let target_flag = format!("--target={}", target.llvm_target);
             let clang_target_args: &[&str] = if target.arch == csky {
@@ -925,12 +928,8 @@ pub(crate) fn generate() {
                 let types = header.types.join("|");
                 let vars = header.vars.join("|");
 
-                let out_file = format!(
-                    "{}.rs",
-                    Utf8PathBuf::from(header.path.replace(['/', '-', ':'], "_"))
-                        .file_stem()
-                        .unwrap()
-                );
+                let out_file =
+                    PathBuf::from(header.path.replace(['/', '-', ':'], "_")).with_extension("rs");
                 let out_path = &out_dir.join(&out_file);
 
                 let mut clang_args = clang_target_args.to_vec();
@@ -975,11 +974,9 @@ pub(crate) fn generate() {
                             ];
                         } else if target.env == gnu && target.arch == csky {
                             // TODO: configure: error "These critical programs are missing or too old: GNU ld compiler"
-                            let headers_dir: Utf8PathBuf = std::env::home_dir()
+                            let headers_dir = env::home_dir()
                                 .unwrap()
-                                .join("gcc-csky-linux-gnuabiv2/csky-linux-gnuabiv2/sys-include")
-                                .try_into()
-                                .unwrap();
+                                .join("gcc-csky-linux-gnuabiv2/csky-linux-gnuabiv2/sys-include");
                             header_path = headers_dir.join(header.path);
                             include =
                                 vec![headers_dir.join("linux"), headers_dir, linux_headers_dir];
@@ -1103,7 +1100,7 @@ pub(crate) fn generate() {
                 }
                 for include in &include {
                     clang_args.push("-I");
-                    clang_args.push(include.as_str());
+                    clang_args.push(include.to_str().unwrap());
                 }
 
                 let mut builder = bindgen::builder()
@@ -1117,7 +1114,7 @@ pub(crate) fn generate() {
                     .ctypes_prefix("super::ffi")
                     .use_core()
                     .formatter(bindgen::Formatter::Prettyplease)
-                    .header(header_path.as_str())
+                    .header(header_path.to_str().unwrap())
                     .clang_args(&clang_args)
                     .allowlist_function(&functions)
                     .allowlist_type(&types)
@@ -1139,7 +1136,7 @@ pub(crate) fn generate() {
                 files.push((out_file, functions, types, vars));
             }
             for (path, functions, types, vars) in &files {
-                let module_name = format_ident!("{}", Utf8Path::new(path).file_stem().unwrap());
+                let module_name = format_ident!("{}", path.file_stem().unwrap().to_str().unwrap());
                 let mut uses = vec![];
                 // Only export matched names because the module may contain type def.
                 let functions = Regex::new(&format!("^({functions})$")).unwrap();
@@ -1204,7 +1201,7 @@ pub(crate) fn generate() {
             file::write(
                 function_name!(),
                 bin_name!(),
-                workspace_root.as_std_path(),
+                workspace_root,
                 out_dir.join("mod.rs"),
                 quote! {
                     #[path = "../../../ffi.rs"]
@@ -1220,7 +1217,7 @@ pub(crate) fn generate() {
         file::write(
             function_name!(),
             bin_name!(),
-            workspace_root.as_std_path(),
+            workspace_root,
             out_dir.join("windows.rs"),
             bindings,
         );
@@ -1231,32 +1228,26 @@ pub(crate) fn generate() {
             pub use self::windows::*;
         });
     }
-    file::write(
-        function_name!(),
-        bin_name!(),
-        workspace_root.as_std_path(),
-        out_dir.join("mod.rs"),
-        quote! {
-            #![allow(
-                dead_code,
-                non_camel_case_types,
-                non_snake_case,
-                non_upper_case_globals,
-                unreachable_pub,
-                unknown_lints,
-                unnameable_types, // unnameable_types is available on Rust 1.79+
-                clippy::cast_sign_loss,
-                clippy::ptr_as_ptr,
-                clippy::pub_underscore_fields,
-                clippy::unnecessary_cast,
-                clippy::unreadable_literal,
-            )]
-            #(#target_modules)*
-        },
-    );
+    file::write(function_name!(), bin_name!(), workspace_root, out_dir.join("mod.rs"), quote! {
+        #![allow(
+            dead_code,
+            non_camel_case_types,
+            non_snake_case,
+            non_upper_case_globals,
+            unreachable_pub,
+            unknown_lints,
+            unnameable_types, // unnameable_types is available on Rust 1.79+
+            clippy::cast_sign_loss,
+            clippy::ptr_as_ptr,
+            clippy::pub_underscore_fields,
+            clippy::unnecessary_cast,
+            clippy::unreadable_literal,
+        )]
+        #(#target_modules)*
+    });
 }
 
-fn windows_bindings(out: &Utf8Path) -> TokenStream {
+fn windows_bindings(out: &Path) -> TokenStream {
     use windows_metadata::reader::{File, Index, Item};
 
     const FUNCTIONS: &[&str] = &[
@@ -1324,16 +1315,22 @@ fn windows_bindings(out: &Utf8Path) -> TokenStream {
     }
 }
 
-fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf {
+fn path_arg(prefix: &str, path: &Path) -> OsString {
+    let mut arg = OsString::from(prefix);
+    arg.push(path);
+    arg
+}
+
+fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
     // Mirror maintained by maintainer https://sourceware.org/glibc/wiki/GlibcGit
     const GLIBC_REPO: &str = "https://gitlab.com/gnutools/glibc.git";
     #[track_caller]
     fn clone(
-        download_dir: &Utf8Path,
+        download_dir: &Path,
         repository: &str,
         branch: Option<&str>,
         sparse_checkout: &[&str],
-    ) -> Utf8PathBuf {
+    ) -> PathBuf {
         let name = repository.strip_suffix(".git").unwrap_or(repository);
         let name = name.replace("https://fuchsia.googlesource.com/", "fuchsia/");
         let name = name.replace("https://android.googlesource.com/", "android/");
@@ -1409,17 +1406,17 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
     }
     #[track_caller]
     fn curl(
-        download_dir: &Utf8Path,
+        download_dir: &Path,
         name: &str,
         url: &str,
         paths: &str,
         strip_components: &str,
-    ) -> Utf8PathBuf {
+    ) -> PathBuf {
         let src_dir = download_dir.join(name);
         if src_dir.exists() {
             return src_dir;
         }
-        let file = &download_dir.join(Utf8Path::new(url).file_name().unwrap());
+        let file = &download_dir.join(Path::new(url).file_name().unwrap());
         if !file.exists() {
             cmd!(
                 "curl",
@@ -1438,7 +1435,7 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
             .unwrap();
         }
         fs::create_dir_all(&src_dir).unwrap();
-        if file.extension() == Some("deb") {
+        if file.extension().is_some_and(|ext| ext == "deb") {
             assert_eq!(strip_components, "0");
             assert_eq!(paths, "");
             cmd!("dpkg-deb", "-x", file, &src_dir).run().unwrap();
@@ -1450,11 +1447,11 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
         src_dir
     }
     #[track_caller]
-    fn patch(src_dir: &Utf8Path, contents: &[u8]) {
+    fn patch(src_dir: &Path, contents: &[u8]) {
         cmd!("patch", "-p1").dir(src_dir).stdin_bytes(contents).run().unwrap();
     }
     #[track_caller]
-    fn patch_target(target: &TargetSpec, src_dir: &Utf8Path, patch_dir: &Utf8Path) {
+    fn patch_target(target: &TargetSpec, src_dir: &Path, patch_dir: &Path) {
         for path in [
             patch_dir.join(format!("{}.diff", target.os)),
             patch_dir.join(format!("{}-{}.diff", target.os, target.env)),
@@ -1524,7 +1521,7 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
                     "make",
                     "headers_install",
                     format!("ARCH={linux_arch}"),
-                    format!("INSTALL_HDR_PATH={linux_headers_dir}"),
+                    path_arg("INSTALL_HDR_PATH=", linux_headers_dir),
                 )
                 .dir(&src_dir)
                 .stdout_capture()
@@ -1584,8 +1581,8 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
                     cmd!(
                         "bash",
                         "../glibc/configure",
-                        format!("--prefix={headers_dir}"),
-                        format!("--with-headers={linux_headers_dir}/include"),
+                        path_arg("--prefix=", headers_dir),
+                        path_arg("--with-headers=", &linux_headers_dir.join("include")),
                         format!("--build={}", target.llvm_target),
                         format!("--host={}", target.llvm_target),
                     )
@@ -1655,10 +1652,10 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
                         "UCLIBC_HAS_REALTIME=y",
                         "UCLIBC_LINUX_SPECIFIC=y",
                         "HAVE_SHARED=y",
-                        format!("DESTDIR={headers_dir}"),
-                        format!("PREFIX={headers_dir}"),
+                        path_arg("DESTDIR=", headers_dir),
+                        path_arg("PREFIX=", headers_dir),
                         "DEVEL_PREFIX=/",
-                        format!("KERNEL_HEADERS={linux_headers_dir}/include"),
+                        path_arg("KERNEL_HEADERS=", &linux_headers_dir.join("include")),
                         format!("CC={cc}{cflags}"),
                     )
                     .dir(uclibc_src_dir)
@@ -1941,7 +1938,7 @@ fn download_headers(target: &TargetSpec, download_dir: &Utf8Path) -> Utf8PathBuf
     src_dir
 }
 
-fn musl_install_headers(target: &TargetSpec, musl_src_dir: &Utf8Path, headers_dir: &Utf8Path) {
+fn musl_install_headers(target: &TargetSpec, musl_src_dir: &Path, headers_dir: &Path) {
     if !headers_dir.exists() {
         let musl_arch = musl_arch(target);
         // https://git.musl-libc.org/cgit/musl/tree/Makefile
@@ -1949,7 +1946,7 @@ fn musl_install_headers(target: &TargetSpec, musl_src_dir: &Utf8Path, headers_di
             "make",
             "install-headers",
             format!("ARCH={musl_arch}"),
-            format!("DESTDIR={headers_dir}"),
+            path_arg("DESTDIR=", headers_dir),
             "prefix=/",
         )
         .dir(musl_src_dir)
@@ -2056,21 +2053,21 @@ fn linux_gcc(target: &TargetSpec) -> (String, String) {
     (cc, cflags)
 }
 
-fn linux_headers_dir(target: &TargetSpec, src_dir: &Utf8Path) -> Utf8PathBuf {
+fn linux_headers_dir(target: &TargetSpec, src_dir: &Path) -> PathBuf {
     if target.arch == aarch64 && target.target_pointer_width == 32 {
         src_dir.join("../..").join("headers").join("linux").join("arm64-ilp32")
     } else {
         src_dir.join("../..").join("headers").join("linux").join(linux_arch(target))
     }
 }
-fn glibc_dir(target: &TargetSpec, src_dir: &Utf8Path) -> Utf8PathBuf {
+fn glibc_dir(target: &TargetSpec, src_dir: &Path) -> PathBuf {
     if target.arch == aarch64 && target.target_pointer_width == 32 {
         src_dir.join("../..").join("ilp32/glibc/glibc")
     } else {
         src_dir.join("../..").join("glibc/glibc")
     }
 }
-fn libc_headers_dir(target: &TargetSpec, src_dir: &Utf8Path) -> Utf8PathBuf {
+fn libc_headers_dir(target: &TargetSpec, src_dir: &Path) -> PathBuf {
     assert_eq!(target.os, linux);
     let dir = src_dir.join("../..").join("headers");
     match target.env {
@@ -2080,7 +2077,7 @@ fn libc_headers_dir(target: &TargetSpec, src_dir: &Utf8Path) -> Utf8PathBuf {
         _ => todo!("{target:?}"),
     }
 }
-fn bionic_dir(src_dir: &Utf8Path) -> Utf8PathBuf {
+fn bionic_dir(src_dir: &Path) -> PathBuf {
     src_dir.join("../..").join("android/platform/bionic")
 }
 
@@ -2185,7 +2182,7 @@ struct TargetSpec {
 impl TargetSpec {
     fn new(config: &Config, triple: &str) -> Self {
         let path = workspace_root().join("target-specs").join(triple).with_extension("json");
-        let target = if path.exists() { path.as_str() } else { triple };
+        let target = if path.exists() { path.to_str().unwrap() } else { triple };
 
         // The LLVM triple used by Clang and the C toolchains is not a Rust cfg.
         let mut rustc = config.rustc().clone();
