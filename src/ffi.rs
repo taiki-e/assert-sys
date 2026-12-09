@@ -34,7 +34,7 @@ cfg_sel!({
 // Do not include WASM Linux because it is not upstreamed and ABI is different between implementations.
 // https://github.com/Wasm-Thin-Kernel-Interfaces/wali-musl-libc/blob/ac08acb01cb951c725f7d05c5693a47129f5f679/arch/wasm32/bits/alltypes.h.in#L7
 // https://github.com/joelseverin/linux-wasm/blob/970e08b0d605e63e36a99d22596e8899a1dab8b5/patches/musl/0001-NOMERGE-Hacks-to-get-Linux-Wasm-to-compile-minimal-a.patch#L150
-#[cfg(not(all(any(target_arch = "wasm32", target_arch = "wasm64"), target_os = "linux")))]
+#[cfg(not(all(target_family = "wasm", target_os = "linux")))]
 cfg_sel!({
     #[cfg(all(target_pointer_width = "64", not(windows)))]
     {
