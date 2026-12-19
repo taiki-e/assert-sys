@@ -1109,7 +1109,7 @@ pub(crate) fn generate() {
                     .disable_header_comment()
                     .generate_comments(false)
                     .layout_tests(false)
-                    // The latest bindgen Rust target compatible with our MSRV (1.56).
+                    // The latest bindgen Rust target compatible with our MSRV (1.51).
                     .rust_target(bindgen::RustTarget::Stable_1_47)
                     .ctypes_prefix("super::ffi")
                     .use_core()
