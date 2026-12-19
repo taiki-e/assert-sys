@@ -12,6 +12,10 @@ Note: In this file, do not use the hard wrap in the middle of a sentence for com
 
 ## [Unreleased]
 
+- Relax MSRV to 1.51.
+
+- Update bindings.
+
 ## [0.2.0] - 2026-12-01
 
 - Support struct/function with field/argument pointing struct.
