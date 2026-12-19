@@ -64,6 +64,7 @@ pub use self::zircon_system_public_zircon_types::ZX_ERR_CONNECTION_REFUSED;
 pub use self::zircon_system_public_zircon_types::ZX_ERR_CONNECTION_RESET;
 pub use self::zircon_system_public_zircon_types::ZX_ERR_CONNECTION_ABORTED;
 pub use self::zircon_system_public_zircon_types::ZX_ERR_INTERNAL_INTR_KILLED;
+pub use self::zircon_system_public_zircon_types::ZX_ERR_INTERNAL_INTR_SWAP_RESTART;
 pub use self::zircon_system_public_zircon_types::ZX_TIME_INFINITE;
 pub use self::zircon_system_public_zircon_types::ZX_TIME_INFINITE_PAST;
 pub use self::zircon_system_public_zircon_types::ZX_HANDLE_INVALID;

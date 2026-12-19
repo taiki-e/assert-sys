@@ -52,6 +52,7 @@ pub const ZX_ERR_CONNECTION_REFUSED: i32 = -74;
 pub const ZX_ERR_CONNECTION_RESET: i32 = -75;
 pub const ZX_ERR_CONNECTION_ABORTED: i32 = -76;
 pub const ZX_ERR_INTERNAL_INTR_KILLED: i32 = -502;
+pub const ZX_ERR_INTERNAL_INTR_SWAP_RESTART: i32 = -503;
 pub const ZX_TIME_INFINITE: zx_time_t = 9223372036854775807u64 as zx_time_t;
 pub const ZX_TIME_INFINITE_PAST: zx_time_t = -9223372036854775808i64 as zx_time_t;
 pub const ZX_HANDLE_INVALID: zx_handle_t = 0u8 as zx_handle_t;
