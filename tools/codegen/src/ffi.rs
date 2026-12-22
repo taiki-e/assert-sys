@@ -14,6 +14,7 @@ use std::{
     env,
     ffi::OsString,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 use cargo_config2::{
@@ -26,7 +27,6 @@ use cargo_config2::{
         TargetPointerWidth, TargetVendor,
     },
 };
-use duct::cmd;
 use fs::os::unix::fs::symlink;
 use fs_err as fs;
 use regex::Regex;
@@ -39,6 +39,7 @@ use test_helper::{
         syn,
     },
     function_name,
+    process::{CommandExt as _, cmd},
 };
 
 use crate::workspace_root;
@@ -1187,12 +1188,10 @@ pub(crate) fn generate() {
                 });
             }
             // e.g., clang -E -dM -x c /dev/null -target aarch64-unknown-linux-gnu | grep -F __CHAR_
-            let clang_defs = duct::cmd(
-                "clang",
-                clang_target_args.iter().copied().chain(["-E", "-dM", "-x", "c", "/dev/null"]),
-            )
-            .read()
-            .unwrap();
+            let clang_defs = cmd!("clang")
+                .args(clang_target_args)
+                .args(["-E", "-dM", "-x", "c", "/dev/null"])
+                .read();
             let c_char_type = if clang_defs.lines().any(|l| l == "#define __CHAR_UNSIGNED__ 1") {
                 quote! { u8 }
             } else {
@@ -1348,11 +1347,9 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
             // TODO: retry on failure
             if sparse_checkout.is_empty() {
                 if let Some(branch) = branch {
-                    cmd!("git", "clone", "--depth", "1", "-b", branch, repository, &src_dir)
-                        .run()
-                        .unwrap();
+                    cmd!("git", "clone", "--depth", "1", "-b", branch, repository, &src_dir).run();
                 } else {
-                    cmd!("git", "clone", "--depth", "1", repository, &src_dir).run().unwrap();
+                    cmd!("git", "clone", "--depth", "1", repository, &src_dir).run();
                 }
             } else {
                 if let Some(branch) = branch {
@@ -1368,8 +1365,7 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                         repository,
                         &src_dir,
                     )
-                    .run()
-                    .unwrap();
+                    .run();
                 } else {
                     cmd!(
                         "git",
@@ -1381,26 +1377,25 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                         repository,
                         &src_dir,
                     )
-                    .run()
-                    .unwrap();
+                    .run();
                 }
             }
         }
         if sparse_checkout.is_empty() {
             if let Some(branch) = branch {
-                cmd!("git", "checkout", branch).dir(&src_dir).stdout_capture().run().unwrap();
+                cmd!("git", "checkout", branch).current_dir(&src_dir).stdout(Stdio::null()).run();
             }
         } else {
             let _ = fs::remove_file(src_dir.join(".git").join("index.lock"));
-            cmd!("git", "sparse-checkout", "init").dir(&src_dir).run().unwrap();
+            cmd!("git", "sparse-checkout", "init").current_dir(&src_dir).run();
             let mut out = String::from("/*\n!/*/\n"); // always download top-level files
             out.push_str(&sparse_checkout.join("\n"));
             fs::write(src_dir.join(".git/info/sparse-checkout"), out).unwrap();
-            cmd!("git", "checkout").dir(&src_dir).stdout_capture().run().unwrap();
+            cmd!("git", "checkout").current_dir(&src_dir).stdout(Stdio::null()).run();
         }
-        cmd!("git", "clean", "-df").dir(&src_dir).stdout_capture().run().unwrap();
+        cmd!("git", "clean", "-df").current_dir(&src_dir).stdout(Stdio::null()).run();
         let _ = fs::remove_file(src_dir.join(".git").join("index.lock"));
-        cmd!("git", "checkout", ".").dir(&src_dir).stderr_capture().run().unwrap();
+        cmd!("git", "checkout", ".").current_dir(&src_dir).stderr(Stdio::null()).run();
         src_dir
     }
     #[track_caller]
@@ -1430,24 +1425,22 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                 "-o",
                 file
             )
-            .run()
-            .unwrap();
+            .run();
         }
         fs::create_dir_all(&src_dir).unwrap();
         if file.extension().is_some_and(|ext| ext == "deb") {
             assert_eq!(strip_components, "0");
             assert_eq!(paths, "");
-            cmd!("dpkg-deb", "-x", file, &src_dir).run().unwrap();
+            cmd!("dpkg-deb", "-x", file, &src_dir).run();
         } else {
             cmd!("tar", "xf", file, "--strip-components", strip_components, "-C", &src_dir, paths)
-                .run()
-                .unwrap();
+                .run();
         }
         src_dir
     }
     #[track_caller]
     fn patch(src_dir: &Path, contents: &[u8]) {
-        cmd!("patch", "-p1").dir(src_dir).stdin_bytes(contents).run().unwrap();
+        cmd!("patch", "-p1").current_dir(src_dir).run_with_input(contents);
     }
     #[track_caller]
     fn patch_target(target: &TargetSpec, src_dir: &Path, patch_dir: &Path) {
@@ -1522,10 +1515,9 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                     format!("ARCH={linux_arch}"),
                     path_arg("INSTALL_HDR_PATH=", linux_headers_dir),
                 )
-                .dir(&src_dir)
-                .stdout_capture()
-                .run()
-                .unwrap();
+                .current_dir(&src_dir)
+                .stdout(Stdio::null())
+                .run();
                 fs::write(installed_patch, patch_contents).unwrap();
             }
             if target.os == android {
@@ -1585,11 +1577,13 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                         format!("--build={}", target.llvm_target),
                         format!("--host={}", target.llvm_target),
                     )
-                    .dir(build_dir)
+                    .current_dir(build_dir)
                     .env("CC", format!("{cc}{cflags}"))
-                    .run()
-                    .unwrap();
-                    cmd!("make", "install-headers").dir(build_dir).stdout_capture().run().unwrap();
+                    .run();
+                    cmd!("make", "install-headers")
+                        .current_dir(build_dir)
+                        .stdout(Stdio::null())
+                        .run();
                     fs::write(headers_dir.join("include/gnu/stubs.h"), "").unwrap();
                 }
                 fs::write(
@@ -1640,10 +1634,9 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                         "UCLIBC_HAS_REALTIME=y",
                         "UCLIBC_LINUX_SPECIFIC=y",
                     )
-                    .dir(uclibc_src_dir)
-                    .stdout_capture()
-                    .run()
-                    .unwrap();
+                    .current_dir(uclibc_src_dir)
+                    .stdout(Stdio::null())
+                    .run();
                     cmd!(
                         "make",
                         "install_headers",
@@ -1657,10 +1650,9 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                         path_arg("KERNEL_HEADERS=", &linux_headers_dir.join("include")),
                         format!("CC={cc}{cflags}"),
                     )
-                    .dir(uclibc_src_dir)
-                    .stdout_capture()
-                    .run()
-                    .unwrap();
+                    .current_dir(uclibc_src_dir)
+                    .stdout(Stdio::null())
+                    .run();
                 }
                 fs::write(
                     headers_dir.join("include/stddef.h"),
@@ -1759,10 +1751,9 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
             fs::write(src_dir.join("bsd/sys/_symbol_aliasing.h"), "").unwrap();
             // https://github.com/apple-oss-distributions/xnu/blob/HEAD/bsd/sys/make_posix_availability.sh
             cmd!("bash", "bsd/sys/make_posix_availability.sh", "bsd/sys/_posix_availability.h")
-                .dir(&src_dir)
-                .stdout_capture()
-                .run()
-                .unwrap();
+                .current_dir(&src_dir)
+                .stdout(Stdio::null())
+                .run();
         }
         freebsd => {
             src_dir = clone(download_dir, "freebsd/freebsd-src", None, &["/include/", "/sys/"]);
@@ -1948,14 +1939,21 @@ fn musl_install_headers(target: &TargetSpec, musl_src_dir: &Path, headers_dir: &
             path_arg("DESTDIR=", headers_dir),
             "prefix=/",
         )
-        .dir(musl_src_dir)
-        .stdout_capture()
-        .run()
-        .unwrap();
+        .current_dir(musl_src_dir)
+        .stdout(Stdio::null())
+        .run();
     }
 }
 
 fn linux_gcc(target: &TargetSpec) -> (String, String) {
+    fn cc_exists(cc: &str) -> bool {
+        cmd!(cc, "--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
     assert_eq!(target.os, linux);
     let mut llvm_target = target.llvm_target.clone();
     if target.env != gnu {
@@ -1963,11 +1961,11 @@ fn linux_gcc(target: &TargetSpec) -> (String, String) {
     }
     let mut cflags = String::new();
     let mut cc = format!("{}-gcc", llvm_target.replace("-unknown", ""));
-    let mut cc_found = cmd!(&cc, "--version").stdout_capture().stderr_capture().run().is_ok();
+    let mut cc_found = cc_exists(&cc);
     for suffix in ["-14", "-13"] {
         if !cc_found {
             cc += suffix;
-            cc_found = cmd!(&cc, "--version").stdout_capture().stderr_capture().run().is_ok();
+            cc_found = cc_exists(&cc);
             if cc_found {
                 break;
             }
@@ -1978,7 +1976,7 @@ fn linux_gcc(target: &TargetSpec) -> (String, String) {
     }
     if !cc_found {
         cc = format!("{llvm_target}-gcc");
-        cc_found = cmd!(&cc, "--version").stdout_capture().stderr_capture().run().is_ok();
+        cc_found = cc_exists(&cc);
     }
     if !cc_found {
         // select alternative cc
@@ -2184,9 +2182,9 @@ impl TargetSpec {
         let target = if path.exists() { path.to_str().unwrap() } else { triple };
 
         // The LLVM triple used by Clang and the C toolchains is not a Rust cfg.
-        let mut rustc = config.rustc().clone();
-        rustc.args(["-Z", "unstable-options", "--print=target-spec-json", "--target", target]);
-        let spec = duct::cmd(rustc.path, rustc.args).read().unwrap();
+        let spec = Command::from(config.rustc())
+            .args(["-Z", "unstable-options", "--print=target-spec-json", "--target", target])
+            .read();
         let spec: serde_json::Value = serde_json::from_str(&spec).unwrap();
         Self {
             arch: config.cfg::<TargetArch, _>(target).unwrap(),
