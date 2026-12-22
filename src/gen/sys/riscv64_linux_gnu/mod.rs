@@ -158,6 +158,7 @@ pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_KEY_MARCHID;
 pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_KEY_MIMPID;
 pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_KEY_BASE_BEHAVIOR;
 pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_BASE_BEHAVIOR_IMA;
+pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_BASE_BEHAVIOR_RVA23U64;
 pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_KEY_IMA_EXT_0;
 pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_IMA_FD;
 pub use self::linux_headers_asm_hwprobe::RISCV_HWPROBE_IMA_C;
