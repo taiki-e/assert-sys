@@ -213,7 +213,7 @@ static TARGETS: &[Target] = &[
                 env: &[],
             },
             Header {
-                // https://gitlab.com/gnutools/glibc/-/blob/HEAD/include/errno.h
+                // https://github.com/gnutools/glibc/blob/HEAD/include/errno.h
                 // https://git.musl-libc.org/cgit/musl/tree/include/errno.h
                 // https://github.com/wbx-github/uclibc-ng/blob/HEAD/include/errno.h
                 // https://github.com/wbx-github/uclibc-ng/blob/HEAD/libc/sysdeps/linux/common/bits/errno.h
@@ -227,7 +227,7 @@ static TARGETS: &[Target] = &[
                 env: &[],
             },
             Header {
-                // https://gitlab.com/gnutools/glibc/-/blob/HEAD/elf/elf.h
+                // https://github.com/gnutools/glibc/blob/HEAD/elf/elf.h
                 // https://git.musl-libc.org/cgit/musl/tree/include/elf.h
                 // https://github.com/wbx-github/uclibc-ng/blob/HEAD/include/elf.h
                 // https://android.googlesource.com/platform/bionic.git/+/refs/heads/main/libc/include/elf.h
@@ -240,7 +240,7 @@ static TARGETS: &[Target] = &[
                 env: &[],
             },
             Header {
-                // https://gitlab.com/gnutools/glibc/-/blob/HEAD/misc/sys/auxv.h
+                // https://github.com/gnutools/glibc/blob/HEAD/misc/sys/auxv.h
                 // https://git.musl-libc.org/cgit/musl/tree/include/sys/auxv.h
                 // https://github.com/wbx-github/uclibc-ng/blob/HEAD/include/sys/auxv.h
                 // https://android.googlesource.com/platform/bionic.git/+/refs/heads/main/libc/include/sys/auxv.h
@@ -248,11 +248,11 @@ static TARGETS: &[Target] = &[
                 types: &[],
                 // HWCAP_S390_.*/HWCAP_SPARC_.* are not exposed from uapi/asm/hwcap.h
                 // https://github.com/torvalds/linux/blob/HEAD/arch/s390/include/asm/elf.h
-                // https://gitlab.com/gnutools/glibc/-/blob/HEAD/sysdeps/unix/sysv/linux/s390/bits/hwcap.h
+                // https://github.com/gnutools/glibc/blob/HEAD/sysdeps/unix/sysv/linux/s390/bits/hwcap.h
                 // https://git.musl-libc.org/cgit/musl/tree/arch/s390x/bits/hwcap.h
                 // https://github.com/torvalds/linux/blob/HEAD/arch/sparc/include/asm/elf_32.h
                 // https://github.com/torvalds/linux/blob/HEAD/arch/sparc/include/asm/elf_64.h
-                // https://gitlab.com/gnutools/glibc/-/blob/HEAD/sysdeps/sparc/bits/hwcap.h
+                // https://github.com/gnutools/glibc/blob/HEAD/sysdeps/sparc/bits/hwcap.h
                 vars: &["HWCAP[^_]*_S390_.*", "HWCAP[^_]*_SPARC_.*"],
                 functions: &["getauxval"],
                 arch: &[],
@@ -329,7 +329,7 @@ static TARGETS: &[Target] = &[
                 env: &[],
             },
             Header {
-                // https://gitlab.com/gnutools/glibc/-/blob/HEAD/mach/mach_init.h
+                // https://github.com/gnutools/glibc/blob/HEAD/mach/mach_init.h
                 path: "mach/mach_init.h",
                 types: &["mach_port_t"],
                 vars: &["__mach_task_self_"],
@@ -1323,7 +1323,7 @@ fn path_arg(prefix: &str, path: &Path) -> OsString {
 
 fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
     // Mirror maintained by maintainer https://sourceware.org/glibc/wiki/GlibcGit
-    const GLIBC_REPO: &str = "https://gitlab.com/gnutools/glibc.git";
+    const GLIBC_REPO: &str = "gnutools/glibc";
     #[track_caller]
     fn clone(
         download_dir: &Path,
@@ -1335,7 +1335,6 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
         let name = name.replace("https://fuchsia.googlesource.com/", "fuchsia/");
         let name = name.replace("https://android.googlesource.com/", "android/");
         let name = name.replace("https://git.musl-libc.org/git/", "musl-libc/");
-        let name = name.replace("https://gitlab.com/gnutools/", "glibc/");
         let name = name.replace("https://gitlab.com/hurd/", "hurd/");
         assert!(!name.contains("://"), "{}", name);
         let repository = if repository.contains("://") {
@@ -1571,7 +1570,7 @@ fn download_headers(target: &TargetSpec, download_dir: &Path) -> PathBuf {
                 let headers_dir = &libc_headers_dir(target, &src_dir);
                 if !headers_dir.exists() {
                     let (cc, cflags) = linux_gcc(target);
-                    // https://gitlab.com/gnutools/glibc/-/blob/HEAD/INSTALL
+                    // https://github.com/gnutools/glibc/blob/HEAD/INSTALL
                     let build_dir = &glibc_src_dir.parent().unwrap().join("glibc-build");
                     if build_dir.exists() {
                         fs::remove_dir_all(build_dir).unwrap();
@@ -2062,9 +2061,9 @@ fn linux_headers_dir(target: &TargetSpec, src_dir: &Path) -> PathBuf {
 }
 fn glibc_dir(target: &TargetSpec, src_dir: &Path) -> PathBuf {
     if target.arch == aarch64 && target.target_pointer_width == 32 {
-        src_dir.join("../..").join("ilp32/glibc/glibc")
+        src_dir.join("../..").join("ilp32/gnutools/glibc")
     } else {
-        src_dir.join("../..").join("glibc/glibc")
+        src_dir.join("../..").join("gnutools/glibc")
     }
 }
 fn libc_headers_dir(target: &TargetSpec, src_dir: &Path) -> PathBuf {

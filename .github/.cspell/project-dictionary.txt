@@ -18,6 +18,7 @@ getauxval
 getisax
 getpid
 gnumach
+gnutools
 gsync
 HINSTANCE
 HWCAP
