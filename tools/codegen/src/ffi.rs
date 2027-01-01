@@ -873,7 +873,7 @@ pub(crate) fn generate() {
                 let os = target.os.as_str();
                 cfg.extend(quote! { , target_os = #os });
                 let env = target.env.as_str();
-                if !env.is_empty() {
+                if !env.is_empty() && target.os != openbsd {
                     cfg.extend(quote! { , target_env = #env });
                 }
                 let endian = target.target_endian.as_str();
