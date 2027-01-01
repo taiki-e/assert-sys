@@ -1734,6 +1734,7 @@ pub use self::x86_64_netbsd::*;
     all(
         target_arch = "aarch64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "64"
     )
@@ -1743,6 +1744,7 @@ mod aarch64_openbsd;
     all(
         target_arch = "aarch64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "64"
     )
@@ -1770,6 +1772,7 @@ pub use self::armv7_openbsd::*;
     all(
         target_arch = "x86",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "32"
     )
@@ -1779,6 +1782,7 @@ mod i686_openbsd;
     all(
         target_arch = "x86",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "32"
     )
@@ -1788,6 +1792,7 @@ pub use self::i686_openbsd::*;
     all(
         target_arch = "powerpc",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "big",
         target_pointer_width = "32"
     )
@@ -1797,6 +1802,7 @@ mod powerpc_openbsd;
     all(
         target_arch = "powerpc",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "big",
         target_pointer_width = "32"
     )
@@ -1806,6 +1812,7 @@ pub use self::powerpc_openbsd::*;
     all(
         target_arch = "powerpc64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "big",
         target_pointer_width = "64"
     )
@@ -1815,6 +1822,7 @@ mod powerpc64_openbsd;
     all(
         target_arch = "powerpc64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "big",
         target_pointer_width = "64"
     )
@@ -1824,6 +1832,7 @@ pub use self::powerpc64_openbsd::*;
     all(
         target_arch = "riscv64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "64"
     )
@@ -1833,6 +1842,7 @@ mod riscv64_openbsd;
     all(
         target_arch = "riscv64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "64"
     )
@@ -1842,6 +1852,7 @@ pub use self::riscv64_openbsd::*;
     all(
         target_arch = "sparc64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "big",
         target_pointer_width = "64"
     )
@@ -1851,6 +1862,7 @@ mod sparc64_openbsd;
     all(
         target_arch = "sparc64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "big",
         target_pointer_width = "64"
     )
@@ -1860,6 +1872,7 @@ pub use self::sparc64_openbsd::*;
     all(
         target_arch = "x86_64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "64"
     )
@@ -1869,6 +1882,7 @@ mod x86_64_openbsd;
     all(
         target_arch = "x86_64",
         target_os = "openbsd",
+        target_env = "openbsd8.1",
         target_endian = "little",
         target_pointer_width = "64"
     )
